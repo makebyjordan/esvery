@@ -1,0 +1,311 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Enum for stock movement types
+enum StockMovementType {
+  ENTRY
+  SALE
+  ADJUSTMENT
+}
+
+// Enum for payment methods
+enum PaymentMethod {
+  CASH
+  CARD
+  TRANSFER
+  BIZUM
+  OTHER
+}
+
+// Category model
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  products Product[]
+}
+
+// Supplier model (updated for invoicing)
+model Supplier {
+  id            String   @id @default(cuid())
+  name          String   @unique
+  taxId         String   @unique // NIF/CIF
+  address       String
+  postalCode    String
+  city          String
+  country       String   @default("España")
+  email         String?
+  phone         String?
+  contactPerson String?
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  products         Product[]
+  purchaseInvoices PurchaseInvoice[]
+
+  // Indexes
+  @@index([taxId])
+}
+
+// Product model (updated for invoicing)
+model Product {
+  id           String   @id @default(cuid())
+  barcode      String   @unique
+  title        String
+  name         String
+  description  String?
+  costPrice    Decimal
+  salePrice    Decimal
+  supplierPrice Decimal? // Precio de proveedor
+  margin       Decimal? // Margen de beneficio en %
+  taxRate      Decimal
+  currentStock Int      @default(0)
+  minStock     Int      @default(10)
+  categoryId   String?
+  supplierId   String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  // Relations
+  category             Category?             @relation(fields: [categoryId], references: [id])
+  supplier             Supplier?             @relation(fields: [supplierId], references: [id])
+  stockMovements       StockMovement[]
+  sales                Sale[]
+  purchaseInvoiceItems PurchaseInvoiceItem[]
+  salesInvoiceItems    SalesInvoiceItem[]
+
+  // Indexes
+  @@index([barcode])
+  @@index([currentStock])
+  @@index([categoryId])
+  @@index([supplierId])
+}
+
+// Stock movement model for tracking inventory changes (updated for invoicing)
+model StockMovement {
+  id                String            @id @default(cuid())
+  productId         String
+  type              StockMovementType
+  quantity          Int
+  unitPrice         Decimal
+  totalValue        Decimal
+  notes             String?
+  purchaseInvoiceId String? // Relación con factura de compra
+  salesInvoiceId    String? // Relación con factura de venta
+  createdAt         DateTime          @default(now())
+  createdBy         String?
+
+  // Relations
+  product         Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  purchaseInvoice PurchaseInvoice? @relation(fields: [purchaseInvoiceId], references: [id])
+  salesInvoice    SalesInvoice?    @relation(fields: [salesInvoiceId], references: [id])
+
+  // Indexes
+  @@index([createdAt])
+  @@index([productId])
+  @@index([purchaseInvoiceId])
+  @@index([salesInvoiceId])
+}
+
+// Sales model for tracking individual sales (updated for invoicing)
+model Sale {
+  id             String   @id @default(cuid())
+  productId      String
+  quantity       Int
+  unitPrice      Decimal
+  subtotal       Decimal
+  taxAmount      Decimal
+  total          Decimal
+  salesInvoiceId String? // Relación con factura de venta
+  createdAt      DateTime @default(now())
+
+  // Relations
+  product      Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  salesInvoice SalesInvoice? @relation(fields: [salesInvoiceId], references: [id])
+
+  // Indexes
+  @@index([createdAt])
+  @@index([productId])
+  @@index([salesInvoiceId])
+}
+
+// Company model for invoicing
+model Company {
+  id          String   @id @default(cuid())
+  name        String
+  taxId       String   @unique // NIF/CIF
+  address     String
+  postalCode  String
+  city        String
+  country     String   @default("España")
+  email       String
+  phone       String
+  logoUrl     String?  // URL del logo de la empresa
+  website     String?  // Sitio web de la empresa
+  description String?  // Descripción de la actividad
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Indexes
+  @@index([taxId])
+}
+
+// Customer model for sales invoices
+model Customer {
+  id         String   @id @default(cuid())
+  name       String
+  taxId      String   @unique // NIF/CIF
+  address    String
+  postalCode String
+  city       String
+  country    String   @default("España")
+  email      String?
+  phone      String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Relations
+  salesInvoices SalesInvoice[]
+
+  // Indexes
+  @@index([taxId])
+}
+
+// Purchase Invoice model (Facturas de Entrada/Compras)
+model PurchaseInvoice {
+  id            String   @id @default(cuid())
+  invoiceNumber String   @unique // Número de factura del proveedor
+  series        String   // Serie de la factura
+  invoiceDate   DateTime // Fecha de emisión
+  dueDate       DateTime? // Fecha de vencimiento
+  supplierId    String
+  subtotal      Decimal  // Suma sin IVA
+  taxAmount     Decimal  // IVA total
+  total         Decimal  // Subtotal + IVA
+  notes         String?
+  isPaid        Boolean  @default(false)
+  paymentDate   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Relations
+  supplier       Supplier              @relation(fields: [supplierId], references: [id])
+  items          PurchaseInvoiceItem[]
+  stockMovements StockMovement[]
+
+  // Indexes
+  @@index([invoiceNumber])
+  @@index([supplierId])
+  @@index([invoiceDate])
+  @@index([isPaid])
+}
+
+// Purchase Invoice Item model (Líneas de factura de compra)
+model PurchaseInvoiceItem {
+  id                String   @id @default(cuid())
+  purchaseInvoiceId String
+  productId         String
+  description       String
+  quantity          Int
+  unitPrice         Decimal
+  taxRate           Decimal
+  subtotal          Decimal  // quantity × unitPrice
+  taxAmount         Decimal  // subtotal × taxRate / 100
+  total             Decimal  // subtotal + taxAmount
+
+  // Relations
+  purchaseInvoice PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
+  product         Product         @relation(fields: [productId], references: [id])
+
+  // Indexes
+  @@index([purchaseInvoiceId])
+  @@index([productId])
+}
+
+// Sales Invoice model (Facturas de Salida/Ventas)
+model SalesInvoice {
+  id              String        @id @default(cuid())
+  invoiceNumber   String        @unique // Número generado automáticamente
+  series          String        // Serie (A, B, F, etc.)
+  invoiceDate     DateTime
+  dueDate         DateTime?
+  customerId      String
+  subtotal        Decimal
+  taxAmount       Decimal
+  total           Decimal
+  paymentMethod   PaymentMethod
+  isPaid          Boolean       @default(true) // En ventas directas
+  paymentDate     DateTime?
+  notes           String?
+  qrCode          String        // Código QR en base64
+  hashSignature   String        // Firma HASH para Verifactu
+  verifactuSent   Boolean       @default(false) // Si se envió a AEAT
+  verifactuSentAt DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  // Relations
+  customer       Customer            @relation(fields: [customerId], references: [id])
+  items          SalesInvoiceItem[]
+  stockMovements StockMovement[]
+  sales          Sale[]
+
+  // Indexes
+  @@index([invoiceNumber])
+  @@index([customerId])
+  @@index([invoiceDate])
+  @@index([series])
+  @@index([verifactuSent])
+}
+
+// Sales Invoice Item model (Líneas de factura de venta)
+model SalesInvoiceItem {
+  id             String   @id @default(cuid())
+  salesInvoiceId String
+  productId      String
+  description    String
+  quantity       Int
+  unitPrice      Decimal
+  discount       Decimal  @default(0) // Descuento en %
+  taxRate        Decimal
+  subtotal       Decimal  // quantity × unitPrice × (1 - discount/100)
+  taxAmount      Decimal  // subtotal × taxRate / 100
+  total          Decimal  // subtotal + taxAmount
+
+  // Relations
+  salesInvoice SalesInvoice @relation(fields: [salesInvoiceId], references: [id], onDelete: Cascade)
+  product      Product      @relation(fields: [productId], references: [id])
+
+  // Indexes
+  @@index([salesInvoiceId])
+  @@index([productId])
+}
+
+// Invoice Sequence model (Control de numeración)
+model InvoiceSequence {
+  id         String   @id @default(cuid())
+  series     String   @unique // Serie (A, B, F, etc.)
+  lastNumber Int      // Último número usado
+  year       Int      // Año actual para reseteo anual
+  prefix     String?  // Prefijo opcional (FV, FC, etc.)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  // Indexes
+  @@index([series, year])
+}
